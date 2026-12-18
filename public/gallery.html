@@ -1,0 +1,19 @@
+<!DOCTYPE html><meta charset="utf-8"><title>Skin gallery</title>
+<body style="margin:0;background:#333"><canvas id="c"></canvas>
+<script type="module">
+// Dev page: draws every item of every skin large, to check the artwork.
+import { SKINS } from './skins.js';
+const c = document.getElementById('c'), ctx = c.getContext('2d');
+const R = 34, CELL = 90, cols = 6;
+c.width = CELL * cols * 2; c.height = CELL * SKINS.length;
+SKINS.forEach((s, row) => {
+  const g = ctx.createLinearGradient(0, row * CELL, 0, row * CELL + CELL);
+  g.addColorStop(0, s.sky[0]); g.addColorStop(1, s.sky[1]);
+  ctx.fillStyle = g; ctx.fillRect(0, row * CELL, c.width, CELL);
+  ctx.fillStyle = s.light ? '#000' : '#fff'; ctx.font = '14px sans-serif'; ctx.fillText(s.name, 6, row * CELL + 16);
+  const n = Math.max(s.kinds.length, 4);
+  for (let i = 0; i < cols * 2 - 1; i++) {
+    s.kinds[i % s.kinds.length](ctx, { x: CELL * (i + 1) + 10, y: row * CELL + CELL / 2 + 4, r: R, rot: 0, color: s.colors[i % s.colors.length] });
+  }
+});
+</script>

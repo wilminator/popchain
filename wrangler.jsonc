@@ -1,0 +1,13 @@
+// Cloudflare Worker config: serves the files in ./public as a static site.
+// "name" must match the Worker's name in the Cloudflare dashboard.
+{
+  "name": "popchain",
+  "compatibility_date": "2026-12-01",
+  "assets": {
+    "directory": "./public",
+    "not_found_handling": "single-page-application"
+  },
+  "workers_dev": false,
+  "preview_urls": true,
+  "previews": {}
+}

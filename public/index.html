@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<!-- viewport-fit=cover lets the game fill the whole phone screen, notch included;
+     app.css then pads the buttons away from the notch with env(safe-area-inset-*). -->
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<title>Pop chain</title>
+<meta name="claude:search" content="Pop chain, a casual tap game for kids. Items fall from the top of the screen; tapping one flips it upward, it pops at the top of its arc, and anything it hits on the way up is launched in a chain for bonus points. Seasonal themes change the items and backgrounds through the year, from snowflakes to Easter eggs to pumpkins.">
+<meta name="description" content="Tap the falling items to send them flying. Pop them in chains for bonus points, and don't let them reach the bottom!">
+<meta name="theme-color" content="#120f2b">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/favicon-48.png" sizes="48x48">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<canvas id="cv" aria-label="Game area"></canvas>
+
+<div id="hud" hidden>
+  <span id="score">0</span>
+  <span id="hearts">♥ 100</span>
+  <button id="pauseBtn" class="icon" aria-label="Pause">❚❚</button>
+</div>
+
+<section id="menu" class="screen on">
+  <h1>Pop chain</h1>
+  <p>Tap a falling item to send it flying. It pops at the top, and knocks anything it hits up with it.</p>
+  <p class="best">Best score <b id="bestMenu">0</b></p>
+  <button id="play" class="big">Play</button>
+  <div class="row">
+    <button id="openSettings" class="ghost">Settings</button>
+    <button id="install" class="ghost" hidden>Install app</button>
+  </div>
+</section>
+
+<section id="paused" class="screen">
+  <h2>Paused</h2>
+  <button id="resume" class="big">Resume</button>
+  <div class="row">
+    <button id="pauseSettings" class="ghost">Settings</button>
+    <button id="quit" class="ghost">Quit</button>
+  </div>
+</section>
+
+<section id="over" class="screen">
+  <h2>Out of hearts</h2>
+  <p class="final"><b id="finalScore">0</b> points</p>
+  <p id="finalNote"></p>
+  <button id="again" class="big">Play again</button>
+  <button id="toMenu" class="ghost">Menu</button>
+</section>
+
+<section id="settings" class="screen">
+  <h2>Settings</h2>
+  <label class="pick">Theme
+    <select id="skin"></select>
+  </label>
+  <details>
+    <summary>Advanced tuning</summary>
+    <div id="knobs"></div>
+    <button id="resetKnobs" class="ghost">Reset to defaults</button>
+  </details>
+  <button id="closeSettings" class="big">Done</button>
+</section>
+
+<script type="module" src="game.js"></script>
+</body>
+</html>
