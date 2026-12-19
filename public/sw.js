@@ -5,9 +5,9 @@
 // and saved for next time. So a new release reaches players on their NEXT launch.
 //
 // Bump VERSION whenever the list of files changes, so old caches get cleaned up.
-const VERSION = 'popchain-v1';
+const VERSION = 'popchain-v2';
 const FILES = [
-  '/', '/index.html', '/app.css', '/game.js', '/skins.js', '/manifest.webmanifest',
+  '/', '/index.html', '/app.css', '/game.js', '/skins.js', '/sound.js', '/manifest.webmanifest',
   '/fonts/fredoka-latin.woff2',
   '/icons/icon-192.png', '/icons/icon-512.png', '/icons/maskable-192.png', '/icons/maskable-512.png',
   '/icons/apple-touch-icon.png', '/icons/favicon-48.png',

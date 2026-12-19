@@ -51,3 +51,10 @@ summary{cursor:pointer;font-weight:600;min-height:32px}
 #knobs output{color:var(--acc)}
 
 @media (prefers-reduced-motion:reduce){button.big:active{transform:none}}
+
+/* Mute button: show sound waves when on, a cross when muted. */
+#muteBtn .cross{display:none}
+#muteBtn.off .cross{display:inline}
+#muteBtn.off .wave{display:none}
+.check{display:flex;align-items:center;gap:10px;font-weight:600;min-height:44px}
+.check input{width:24px;height:24px;accent-color:var(--acc)}

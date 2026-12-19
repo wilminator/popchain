@@ -1,6 +1,7 @@
 // Pop chain — the whole game loop.
 // Physics and rules live here; how things look lives in skins.js.
 import { SKINS, pickSkin, seasonalSkin } from './skins.js';
+import { unlock, setMuted, sfx } from './sound.js';
 
 const $ = id => document.getElementById(id);
 
@@ -9,7 +10,7 @@ const $ = id => document.getElementById(id);
 const STORE = 'popchain.v1';
 function load() { try { return JSON.parse(localStorage.getItem(STORE)) || {}; } catch { return {}; } }
 function save() { try { localStorage.setItem(STORE, JSON.stringify(saved)); } catch {} }
-const saved = Object.assign({ best: 0, skin: 'seasonal', tuning: {} }, load());
+const saved = Object.assign({ best: 0, skin: 'seasonal', tuning: {}, muted: false }, load());
 
 // ======================= Tuning =======================
 const KNOBS = [
@@ -103,6 +104,7 @@ function spawn() {
 function pop(o) {
   o.dead = true;
   const pts = 1 + o.chain;
+  sfx.pop(o.chain);
   score += pts;
   bestChain = Math.max(bestChain, o.chain);
   fx.push({ x: o.x, y: Math.max(o.y, 60), t: 0, color: skin.colors[o.c % skin.colors.length],
@@ -154,6 +156,7 @@ cv.addEventListener('pointerdown', e => {
   if (hit) {
     hit.vy = -Math.max(Math.abs(hit.vy), S.minLaunch);
     hit.rising = true; hit.chain = 0;
+    sfx.launch();
   }
   // A glint where the finger landed: bright sparkle on a hit, faint ring on a miss,
   // so a near miss is easy to see.
@@ -177,11 +180,11 @@ function step(dt) {
 
     // Bumper walls: reflect, and make sure it leaves with at least wallKick speed inward.
     const left = WALL + o.r, right = W - WALL - o.r;
-    if (o.x < left)  { o.x = left;  o.vx =  Math.max(Math.abs(o.vx), S.wallKick); wallHits.push({ side: 0, y: o.y, t: 0 }); }
-    if (o.x > right) { o.x = right; o.vx = -Math.max(Math.abs(o.vx), S.wallKick); wallHits.push({ side: 1, y: o.y, t: 0 }); }
+    if (o.x < left)  { o.x = left;  o.vx =  Math.max(Math.abs(o.vx), S.wallKick); wallHits.push({ side: 0, y: o.y, t: 0 }); sfx.bounce(); }
+    if (o.x > right) { o.x = right; o.vx = -Math.max(Math.abs(o.vx), S.wallKick); wallHits.push({ side: 1, y: o.y, t: 0 }); sfx.bounce(); }
 
     if (o.rising && wasRising && o.vy >= 0) { pop(o); continue; }   // top of the arc
-    if (o.y - o.r > H) { o.dead = true; hearts--; }                  // reached the bottom
+    if (o.y - o.r > H) { o.dead = true; hearts--; sfx.heartLost(); }                  // reached the bottom
   }
 
   // A rising item that touches another hands over its speed plus the bonus, then pops.
@@ -211,6 +214,7 @@ function gameOver() {
   hearts = 0; setMode('over');
   const isBest = score > saved.best;
   if (isBest) { saved.best = score; save(); }
+  isBest && score > 0 ? sfx.newBest() : sfx.gameOver();
   $('finalScore').textContent = score;
   $('finalNote').textContent = (isBest ? 'New best score! ' : `Best ${saved.best}. `) +
     `Longest chain ${bestChain}, lasted ${Math.round(elapsed)} seconds.`;
@@ -320,6 +324,20 @@ $('closeSettings').addEventListener('click', () => show(settingsReturn));
 document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); });
 addEventListener('keydown', e => { if (e.key === 'Escape' || e.key === 'p') mode === 'play' ? pause() : mode === 'paused' && $('resume').click(); });
 
+// ======================= Sound =======================
+// Browsers keep audio locked until the first touch, so unlock on any tap.
+document.addEventListener('pointerdown', unlock, true);
+function applyMute() {
+  setMuted(saved.muted);
+  $('muteBtn').setAttribute('aria-pressed', saved.muted);
+  $('muteBtn').classList.toggle('off', saved.muted);
+  $('soundOn').checked = !saved.muted;
+}
+function toggleMute(m = !saved.muted) { saved.muted = m; save(); applyMute(); }
+$('muteBtn').addEventListener('click', () => toggleMute());
+$('soundOn').addEventListener('change', e => toggleMute(!e.target.checked));
+addEventListener('keydown', e => { if (e.key === 'm') toggleMute(); });
+
 // ======================= Install as an app =======================
 // Chrome/Edge/Android fire beforeinstallprompt when the site qualifies as a PWA.
 // We keep the event and show our own Install button. iPhone has no such event:
@@ -337,7 +355,7 @@ if ('serviceWorker' in navigator) {
 }
 
 // ======================= Start =======================
-buildKnobs(); buildSkinPicker(); applySkin();
+buildKnobs(); buildSkinPicker(); applySkin(); applyMute();
 items = []; fx = []; wallHits = [];
 $('bestMenu').textContent = saved.best;
 requestAnimationFrame(frame);
