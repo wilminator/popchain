@@ -17,6 +17,16 @@ installable as a PWA and playable offline.
 
 Launched items pop at the top of their arc or the top of the screen, whichever comes first.
 
+## Scoring
+
+| Pop | Points |
+| --- | --- |
+| Item you tapped or flicked | 2 |
+| Item you swiped | 1 |
+| Item knocked up in a chain | 1 + chain depth (depth counts double if the chain began with a flick) |
+
+Example: a flick that knocks up a second item, which knocks up a third, scores 2 + (1 + 2) + (1 + 4) = 10. The same chain from a tap scores 2 + 2 + 3 = 7.
+
 ## Files
 
 | File | What it does |
