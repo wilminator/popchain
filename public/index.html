@@ -22,12 +22,15 @@
 <div id="hud" hidden>
   <span id="score">0</span>
   <span id="hearts">♥ 100</span>
+  <button id="muteBtn" class="icon" aria-label="Mute sound" aria-pressed="false">
+    <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M4 9h4l5-4v14l-5-4H4z"/><path class="wave" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M16 9a4 4 0 0 1 0 6M18.5 6.5a7.5 7.5 0 0 1 0 11"/><path class="cross" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M16 9l6 6M22 9l-6 6"/></svg>
+  </button>
   <button id="pauseBtn" class="icon" aria-label="Pause">❚❚</button>
 </div>
 
 <section id="menu" class="screen on">
   <h1>Pop chain</h1>
-  <p>Tap a falling item to send it flying. It pops at the top, and knocks anything it hits up with it.</p>
+  <p>Tap an item to launch it. It pops at the top and knocks anything it hits up with it. Swipe to give items a little bump, or flick one upward to send it flying.</p>
   <p class="best">Best score <b id="bestMenu">0</b></p>
   <button id="play" class="big">Play</button>
   <div class="row">
@@ -58,8 +61,15 @@
   <label class="pick">Theme
     <select id="skin"></select>
   </label>
-  <details>
-    <summary>Advanced tuning</summary>
+  <label class="check"><input type="checkbox" id="soundOn" checked> Sound effects</label>
+  <label class="slider">How fast things fall <output id="speedOut">Normal</output>
+    <input type="range" id="speed" min="0" max="4" step="1" value="2">
+  </label>
+  <label class="slider">How many things fall <output id="amountOut">Normal</output>
+    <input type="range" id="amount" min="0" max="4" step="1" value="2">
+  </label>
+  <details id="advanced" hidden>
+    <summary>Advanced tuning (test copies only)</summary>
     <div id="knobs"></div>
     <button id="resetKnobs" class="ghost">Reset to defaults</button>
   </details>
