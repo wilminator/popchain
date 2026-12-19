@@ -7,12 +7,33 @@ Don't let them reach the bottom: you start with 100 hearts.
 No build step, no login, no tracking. It's plain HTML, CSS and JavaScript modules,
 installable as a PWA and playable offline.
 
+## Controls
+
+| Gesture | What it does |
+| --- | --- |
+| Tap | Moderate launch, aimed at the nearest falling item in reach |
+| Swipe | Small launch for every item the finger crosses; each pops at the top of a short hop and scores |
+| Flick | Starts exactly on an item; launches it at the finger's speed and direction |
+
+Launched items pop at the top of their arc or the top of the screen, whichever comes first.
+
+## Scoring
+
+| Pop | Points |
+| --- | --- |
+| Item you tapped or flicked | 2 |
+| Item you swiped | 1 |
+| Item knocked up in a chain | 1 + chain depth (depth counts double if the chain began with a flick) |
+
+Example: a flick that knocks up a second item, which knocks up a third, scores 2 + (1 + 2) + (1 + 4) = 10. The same chain from a tap scores 2 + 2 + 3 = 7.
+
 ## Files
 
 | File | What it does |
 | --- | --- |
 | `public/index.html` | The page: canvas plus the menu, pause, settings and game-over screens |
 | `public/game.js` | Physics, input, scoring, screens, saving best score and settings |
+| `public/sound.js` | Sound effects synthesized with the Web Audio API, plus mute |
 | `public/skins.js` | Every theme: item drawings, colours, backgrounds, and the dates "Seasonal" uses |
 | `public/app.css` | Layout and menu styling |
 | `public/sw.js` | Service worker for offline play. Bump `VERSION` when the file list changes |
