@@ -74,10 +74,10 @@ resize();
 // ======================= Game state =======================
 const WALL = 14;        // bumper width on each side, in CSS pixels
 let mode = 'menu';      // 'menu' | 'play' | 'paused' | 'over'
-let items, fx, wallHits, score, hearts, elapsed, spawnAcc, bestChain, clock = 0;
+let items, fx, taps = [], wallHits, score, hearts, elapsed, spawnAcc, bestChain, clock = 0;
 
 function newGame() {
-  items = []; fx = []; wallHits = [];
+  items = []; fx = []; taps = []; wallHits = [];
   score = 0; hearts = 100; elapsed = 0; spawnAcc = 0; bestChain = 0;
   show(null); setMode('play');
 }
@@ -94,6 +94,7 @@ function spawn() {
     c: Math.random() * 1e6 | 0,         // which colour (modulo the skin's colours)
     rot: (Math.random() - .5) * .6, spin: (Math.random() - .5) * 2,
     rising: false,                      // true once tapped or hit
+    trail: [],                          // recent [time, x, y] points, for forgiving taps
     chain: 0,                           // 0 = tapped directly, 1 = hit by a tapped item, ...
   });
 }
@@ -111,19 +112,52 @@ function pop(o) {
 // ======================= Input =======================
 // pointerdown fires for mouse, touch and pen alike, and fires immediately
 // (a 'click' on phones can lag and needs a lift of the finger).
+//
+// Why taps used to miss: a phone's touch screen reports a tap 50-100 ms after
+// the finger lands, and the picture you aimed at is a frame or two old too.
+// An item falling at 500 px/s moves 25-50 px in that time, which can be more
+// than its whole radius. So we keep a short trail of where each item has been
+// (o.trail) and accept a tap that lands near ANY point on that trail.
+const TRAIL_SECS = 0.15;                 // how far back in time a tap may "reach"
+
+// Distance from point (px,py) to the line segment (ax,ay)-(bx,by).
+function distToSegment(px, py, ax, ay, bx, by) {
+  const dx = bx - ax, dy = by - ay, len2 = dx * dx + dy * dy;
+  const t = len2 ? Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / len2)) : 0;
+  return Math.hypot(px - (ax + t * dx), py - (ay + t * dy));
+}
+// How close a tap came to an item, measured along its recent trail.
+function tapDistance(o, px, py) {
+  let best = Math.hypot(px - o.x, py - o.y);
+  let ax = o.x, ay = o.y;
+  for (let i = o.trail.length - 1; i >= 0; i--) {
+    const [, bx, by] = o.trail[i];
+    best = Math.min(best, distToSegment(px, py, ax, ay, bx, by));
+    ax = bx; ay = by;
+  }
+  return best;
+}
+
 cv.addEventListener('pointerdown', e => {
   if (mode !== 'play') return;
   const px = e.clientX, py = e.clientY;
-  for (let i = items.length - 1; i >= 0; i--) {   // topmost first
-    const o = items[i];
+  // Fingers are less precise than a mouse, so touch gets more slack.
+  const pad = e.pointerType === 'mouse' ? 8 : 20;
+  // Pick the CLOSEST falling item in reach, not just the first one we find:
+  // when two overlap, you get the one you were aiming at.
+  let hit = null, hitScore = Infinity;
+  for (const o of items) {
     if (o.rising || o.dead) continue;
-    const pad = 10;                               // forgiveness for small fingers
-    if ((o.x - px) ** 2 + (o.y - py) ** 2 <= (o.r + pad) ** 2) {
-      o.vy = -Math.max(Math.abs(o.vy), S.minLaunch);
-      o.rising = true; o.chain = 0;
-      break;
-    }
+    const d = tapDistance(o, px, py);
+    if (d <= o.r + pad && d / o.r < hitScore) { hit = o; hitScore = d / o.r; }
   }
+  if (hit) {
+    hit.vy = -Math.max(Math.abs(hit.vy), S.minLaunch);
+    hit.rising = true; hit.chain = 0;
+  }
+  // A glint where the finger landed: bright sparkle on a hit, faint ring on a miss,
+  // so a near miss is easy to see.
+  taps.push({ x: px, y: py, t: 0, hit: !!hit });
 });
 
 // ======================= Physics =======================
@@ -136,6 +170,8 @@ function step(dt) {
     if (o.dead) continue;
     const wasRising = o.vy < 0;
     o.vy += S.gravity * dt;
+    o.trail.push([elapsed, o.x, o.y]);                               // remember where it was
+    while (o.trail.length && elapsed - o.trail[0][0] > TRAIL_SECS) o.trail.shift();
     o.x += o.vx * dt; o.y += o.vy * dt;
     if (skin.spin) o.rot += o.spin * dt;
 
@@ -225,6 +261,27 @@ function draw(dt) {
     ctx.fillText(f.text, f.x, f.y - 20 - k * 30);
     ctx.globalAlpha = 1;
   }
+  // Tap glints.
+  taps = taps.filter(g => (g.t += dt) < .4);
+  for (const g of taps) {
+    const k = g.t / .4;
+    ctx.globalAlpha = 1 - k;
+    if (g.hit) {                       // four-point sparkle that grows and fades
+      ctx.fillStyle = '#fff';
+      ctx.save(); ctx.translate(g.x, g.y); ctx.rotate(k);
+      const s = 8 + k * 18;
+      ctx.beginPath();
+      for (let i = 0; i < 8; i++) {
+        const a = i * Math.PI / 4, rr = i % 2 ? s * .25 : s;
+        ctx.lineTo(Math.cos(a) * rr, Math.sin(a) * rr);
+      }
+      ctx.fill(); ctx.restore();
+    } else {                           // small, soft ring for a miss
+      ctx.strokeStyle = skin.light ? '#1b1640' : '#fff'; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(g.x, g.y, 6 + k * 14, 0, Math.PI * 2); ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+  }
   if (mode !== 'menu') { $('score').textContent = score; $('hearts').textContent = '♥ ' + hearts; }
 }
 
@@ -286,4 +343,4 @@ $('bestMenu').textContent = saved.best;
 requestAnimationFrame(frame);
 
 // Handy for testing in the browser console: popchain.skin('easter')
-window.popchain = { skin: id => { saved.skin = id; applySkin(); }, state: () => ({ mode, score, hearts, items: items.length }) };
+window.popchain = { skin: id => { saved.skin = id; applySkin(); }, state: () => ({ mode, score, hearts, items: items.length, falling: items.filter(o => !o.rising).map(o => [o.x, o.y]), rising: items.filter(o => o.rising).length }) };
