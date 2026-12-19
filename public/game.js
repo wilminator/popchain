@@ -10,7 +10,20 @@ const $ = id => document.getElementById(id);
 const STORE = 'popchain.v1';
 function load() { try { return JSON.parse(localStorage.getItem(STORE)) || {}; } catch { return {}; } }
 function save() { try { localStorage.setItem(STORE, JSON.stringify(saved)); } catch {} }
-const saved = Object.assign({ best: 0, skin: 'seasonal', tuning: {}, muted: false }, load());
+const saved = Object.assign({ best: 0, skin: 'seasonal', tuning: {}, muted: false, speed: 2, amount: 2 }, load());
+
+// ======================= Player settings =======================
+// Two simple sliders for everyone. Each notch is a multiplier on the tuning below.
+const SPEED  = [{ label: 'Super slow', k: 0.45 }, { label: 'Slow', k: 0.7 }, { label: 'Normal', k: 1 }, { label: 'Fast', k: 1.4 }, { label: 'Super fast', k: 1.9 }];
+const AMOUNT = [{ label: 'Just a few', k: 0.5 }, { label: 'Fewer', k: 0.75 }, { label: 'Normal', k: 1 }, { label: 'Lots', k: 1.4 }, { label: 'Tons!', k: 2 }];
+// Faster falling means stronger gravity, which would also make every launch
+// lower. Scaling launch speeds by the square root of the gravity change keeps
+// launches reaching the same height (height = speed² / 2·gravity).
+const lift = () => Math.sqrt(SPEED[saved.speed].k);
+
+// The full tuning knobs are for testing, so only preview copies show them.
+// On the real site everyone gets the defaults plus the two sliders above.
+const DEV = location.hostname !== 'popchain.wilminator.com';
 
 // ======================= Tuning =======================
 const KNOBS = [
@@ -30,7 +43,7 @@ const KNOBS = [
   ['size',       'Item size',                       12,   44,   1, 28],
 ];
 const DEFAULTS = Object.fromEntries(KNOBS.map(k => [k[0], k[5]]));
-const S = { ...DEFAULTS, ...saved.tuning };   // S = current settings
+const S = { ...DEFAULTS, ...(DEV ? saved.tuning : {}) };   // S = current settings
 
 function buildKnobs() {
   $('knobs').innerHTML = KNOBS.map(([k, l, mn, mx, st]) =>
@@ -93,7 +106,7 @@ function spawn() {
     x: WALL + r + Math.random() * (W - 2 * WALL - 2 * r),
     y: -r,
     vx: (Math.random() * 2 - 1) * S.vx0,
-    vy: Math.random() * S.vy0,          // +y is DOWN on a canvas
+    vy: Math.random() * S.vy0 * lift(),          // +y is DOWN on a canvas
     r,
     k: Math.random() * 1e6 | 0,         // which drawing (taken modulo the skin's kinds)
     c: Math.random() * 1e6 | 0,         // which colour (modulo the skin's colours)
@@ -200,7 +213,7 @@ cv.addEventListener('pointermove', e => {
       if (o.rising || o.dead || g.bumped.has(o)) continue;
       if (distToSegment(o.x, o.y, last.x, last.y, p.x, p.y) <= o.r + 6) {
         g.bumped.add(o);
-        o.vy = Math.min(o.vy, -S.bump);               // a small hop up, then it falls again
+        o.vy = Math.min(o.vy, -S.bump * lift());               // a small hop up, then it falls again
         taps.push({ x: o.x, y: o.y, t: 0, hit: 'bump' });
         sfx.bump();
       }
@@ -217,7 +230,7 @@ function endGesture(e) {
   if (!g.swiping) {                                   // ---- TAP
     const o = g.tapTarget;
     if (o && !o.dead && !o.rising) {
-      o.vy = -Math.max(Math.abs(o.vy), S.tapSpeed);
+      o.vy = -Math.max(Math.abs(o.vy), S.tapSpeed * lift());
       o.rising = true; o.chain = 0;
       sfx.launch();
     }
@@ -233,7 +246,7 @@ function endGesture(e) {
   const o = g.flickTarget;
   if (o && !o.dead && !o.rising && speed > FLICK_SPEED && vy < 0 && end.t - g.start.t < FLICK_TIME) {
     // ---- FLICK: the item takes the finger's velocity, scaled and capped.
-    const k = Math.min(S.flickPower, S.flickMax / speed);
+    const k = Math.min(S.flickPower, S.flickMax * lift() / speed);
     o.vx = vx * k; o.vy = vy * k;
     o.rising = true; o.chain = 0;
     sfx.flick(Math.min(speed / 3000, 1));
@@ -247,13 +260,13 @@ cv.addEventListener('pointercancel', e => gestures.delete(e.pointerId));
 // ======================= Physics =======================
 function step(dt) {
   elapsed += dt;
-  spawnAcc += dt * (S.spawn + S.ramp * elapsed / 60);
+  spawnAcc += dt * (S.spawn + S.ramp * elapsed / 60) * AMOUNT[saved.amount].k;
   while (spawnAcc >= 1) { spawnAcc--; spawn(); }
 
   for (const o of items) {
     if (o.dead) continue;
     const wasRising = o.vy < 0;
-    o.vy += S.gravity * dt;
+    o.vy += S.gravity * SPEED[saved.speed].k * dt;
     o.trail.push([elapsed, o.x, o.y]);                               // remember where it was
     while (o.trail.length && elapsed - o.trail[0][0] > TRAIL_SECS) o.trail.shift();
     o.x += o.vx * dt; o.y += o.vy * dt;
@@ -410,6 +423,14 @@ $('closeSettings').addEventListener('click', () => show(settingsReturn));
 document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); });
 addEventListener('keydown', e => { if (e.key === 'Escape' || e.key === 'p') mode === 'play' ? pause() : mode === 'paused' && $('resume').click(); });
 
+function buildPlayerSliders() {
+  for (const [key, list] of [['speed', SPEED], ['amount', AMOUNT]]) {
+    const inp = $(key), out = $(key + 'Out');
+    inp.max = list.length - 1; inp.value = saved[key]; out.textContent = list[saved[key]].label;
+    inp.addEventListener('input', () => { saved[key] = +inp.value; out.textContent = list[saved[key]].label; save(); });
+  }
+}
+
 // ======================= Sound =======================
 // Browsers keep audio locked until the first touch, so unlock on any tap.
 document.addEventListener('pointerdown', unlock, true);
@@ -450,7 +471,8 @@ if ('serviceWorker' in navigator) {
 }
 
 // ======================= Start =======================
-buildKnobs(); buildSkinPicker(); applySkin(); applyMute();
+buildKnobs(); buildSkinPicker(); applySkin(); applyMute(); buildPlayerSliders();
+document.getElementById('advanced').hidden = !DEV;
 items = []; fx = []; wallHits = [];
 $('bestMenu').textContent = saved.best;
 requestAnimationFrame(frame);

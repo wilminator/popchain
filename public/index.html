@@ -62,8 +62,14 @@
     <select id="skin"></select>
   </label>
   <label class="check"><input type="checkbox" id="soundOn" checked> Sound effects</label>
-  <details>
-    <summary>Advanced tuning</summary>
+  <label class="slider">How fast things fall <output id="speedOut">Normal</output>
+    <input type="range" id="speed" min="0" max="4" step="1" value="2">
+  </label>
+  <label class="slider">How many things fall <output id="amountOut">Normal</output>
+    <input type="range" id="amount" min="0" max="4" step="1" value="2">
+  </label>
+  <details id="advanced" hidden>
+    <summary>Advanced tuning (test copies only)</summary>
     <div id="knobs"></div>
     <button id="resetKnobs" class="ghost">Reset to defaults</button>
   </details>
