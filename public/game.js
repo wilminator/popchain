@@ -21,7 +21,11 @@ const KNOBS = [
   ['spawn',      'Items per second at start',      0.2,    3, 0.1, 0.8],
   ['ramp',       'Extra items/sec each minute',      0,    3, 0.1, 0.6],
   ['bonus',      'Hit bonus (extra upward speed)',   0,  400,  10, 120],
-  ['minLaunch',  'Minimum tap launch speed',         0,  800,  20, 300],
+  ['tapSpeed',   'Tap launch speed',                 0,  900,  20, 420],
+  ['tapReach',   'Tap aim help (px)',                0,  120,   5, 45],
+  ['bump',       'Swipe bump speed',                 0,  500,  10, 220],
+  ['flickPower', 'Flick power (x finger speed)',   0.2,    2, 0.1, 0.8],
+  ['flickMax',   'Fastest flick',                  600, 3000, 100, 1400],
   ['wallKick',   'Wall bounce kick',                 0,  300,  10, 80],
   ['size',       'Item size',                       12,   44,   1, 28],
 ];
@@ -140,28 +144,105 @@ function tapDistance(o, px, py) {
   return best;
 }
 
-cv.addEventListener('pointerdown', e => {
-  if (mode !== 'play') return;
-  const px = e.clientX, py = e.clientY;
-  // Fingers are less precise than a mouse, so touch gets more slack.
-  const pad = e.pointerType === 'mouse' ? 8 : 20;
-  // Pick the CLOSEST falling item in reach, not just the first one we find:
-  // when two overlap, you get the one you were aiming at.
-  let hit = null, hitScore = Infinity;
+// ---------- Three gestures ----------
+// TAP   (finger barely moves): a moderate launch, aimed for you: it picks the
+//       nearest falling item within reach, even if you were a bit off.
+// SWIPE (finger drags): a small upward bump to every item the finger passes
+//       through. Bumped items are NOT launched, so they don't pop or score;
+//       a swipe just buys time when things pile up.
+// FLICK (a quick, fast stroke that starts ON an item): launches that item at
+//       your finger's speed and direction. No aim help at all: all skill.
+//
+// We only know which gesture it was when the finger lifts, so pointerdown
+// remembers what was under the finger, pointermove applies swipe bumps as
+// they happen, and pointerup decides between tap and flick.
+const MOVE_SLOP = 14;        // px a finger may wander and still count as a tap
+const FLICK_SPEED = 900;     // px/s at release to count as a flick
+const FLICK_TIME = 300;      // ms: flicks are quick
+const gestures = new Map();  // one entry per finger, so two-finger play works
+
+// Nearest falling item to (px,py) within `reach` px of its edge, or null.
+function nearestItem(px, py, reach) {
+  let hit = null, best = Infinity;
   for (const o of items) {
     if (o.rising || o.dead) continue;
     const d = tapDistance(o, px, py);
-    if (d <= o.r + pad && d / o.r < hitScore) { hit = o; hitScore = d / o.r; }
+    if (d <= o.r + reach && d / o.r < best) { hit = o; best = d / o.r; }
   }
-  if (hit) {
-    hit.vy = -Math.max(Math.abs(hit.vy), S.minLaunch);
-    hit.rising = true; hit.chain = 0;
-    sfx.launch();
-  }
-  // A glint where the finger landed: bright sparkle on a hit, faint ring on a miss,
-  // so a near miss is easy to see.
-  taps.push({ x: px, y: py, t: 0, hit: !!hit });
+  return hit;
+}
+
+cv.addEventListener('pointerdown', e => {
+  if (mode !== 'play') return;
+  cv.setPointerCapture?.(e.pointerId);   // keep getting moves even if the finger leaves the canvas
+  const touch = e.pointerType !== 'mouse';
+  const p = { x: e.clientX, y: e.clientY, t: e.timeStamp };
+  gestures.set(e.pointerId, {
+    start: p, path: [p], swiping: false, bumped: new Set(),
+    tapTarget: nearestItem(p.x, p.y, touch ? S.tapReach : S.tapReach / 2),
+    flickTarget: nearestItem(p.x, p.y, 4),            // must start right on an item
+  });
 });
+
+cv.addEventListener('pointermove', e => {
+  const g = gestures.get(e.pointerId);
+  if (!g || mode !== 'play') return;
+  // getCoalescedEvents gives every point the finger visited since the last
+  // event (phones report more often than they deliver events), so fast swipes
+  // don't skip over items.
+  const evs = e.getCoalescedEvents?.() || [];
+  for (const ev of evs.length ? evs : [e]) {
+    const last = g.path[g.path.length - 1], p = { x: ev.clientX, y: ev.clientY, t: ev.timeStamp };
+    g.path.push(p);
+    if (!g.swiping && Math.hypot(p.x - g.start.x, p.y - g.start.y) > MOVE_SLOP) g.swiping = true;
+    if (!g.swiping) continue;
+    for (const o of items) {                          // bump everything this bit of the stroke touched
+      if (o.rising || o.dead || g.bumped.has(o)) continue;
+      if (distToSegment(o.x, o.y, last.x, last.y, p.x, p.y) <= o.r + 6) {
+        g.bumped.add(o);
+        o.vy = Math.min(o.vy, -S.bump);               // a small hop up, then it falls again
+        taps.push({ x: o.x, y: o.y, t: 0, hit: 'bump' });
+        sfx.bump();
+      }
+    }
+  }
+  if (g.path.length > 40) g.path.splice(0, g.path.length - 40);
+});
+
+function endGesture(e) {
+  const g = gestures.get(e.pointerId);
+  gestures.delete(e.pointerId);
+  if (!g || mode !== 'play') return;
+  const end = { x: e.clientX, y: e.clientY, t: e.timeStamp };
+  if (!g.swiping) {                                   // ---- TAP
+    const o = g.tapTarget;
+    if (o && !o.dead && !o.rising) {
+      o.vy = -Math.max(Math.abs(o.vy), S.tapSpeed);
+      o.rising = true; o.chain = 0;
+      sfx.launch();
+    }
+    taps.push({ x: g.start.x, y: g.start.y, t: 0, hit: !!o });
+    return;
+  }
+  // Release velocity: how far the finger moved over its last ~60 ms.
+  let i = g.path.length - 1;
+  while (i > 0 && end.t - g.path[i].t < 60) i--;
+  const ref = g.path[i], dt = Math.max((end.t - ref.t) / 1000, 0.008);
+  let vx = (end.x - ref.x) / dt, vy = (end.y - ref.y) / dt;
+  const speed = Math.hypot(vx, vy);
+  const o = g.flickTarget;
+  if (o && !o.dead && !o.rising && speed > FLICK_SPEED && vy < 0 && end.t - g.start.t < FLICK_TIME) {
+    // ---- FLICK: the item takes the finger's velocity, scaled and capped.
+    const k = Math.min(S.flickPower, S.flickMax / speed);
+    o.vx = vx * k; o.vy = vy * k;
+    o.rising = true; o.chain = 0;
+    sfx.flick(Math.min(speed / 3000, 1));
+    taps.push({ x: g.start.x, y: g.start.y, t: 0, hit: true });
+  }
+  // Otherwise it was a swipe, and its bumps already happened during the move.
+}
+cv.addEventListener('pointerup', endGesture);
+cv.addEventListener('pointercancel', e => gestures.delete(e.pointerId));
 
 // ======================= Physics =======================
 function step(dt) {
@@ -184,6 +265,7 @@ function step(dt) {
     if (o.x > right) { o.x = right; o.vx = -Math.max(Math.abs(o.vx), S.wallKick); wallHits.push({ side: 1, y: o.y, t: 0 }); sfx.bounce(); }
 
     if (o.rising && wasRising && o.vy >= 0) { pop(o); continue; }   // top of the arc
+    if (o.rising && o.y - o.r < 0) { pop(o); continue; }            // or the top of the screen, whichever comes first
     if (o.y - o.r > H) { o.dead = true; hearts--; sfx.heartLost(); }                  // reached the bottom
   }
 
@@ -270,7 +352,11 @@ function draw(dt) {
   for (const g of taps) {
     const k = g.t / .4;
     ctx.globalAlpha = 1 - k;
-    if (g.hit) {                       // four-point sparkle that grows and fades
+    if (g.hit === 'bump') {            // swipe bump: a little upward chevron
+      ctx.strokeStyle = skin.light ? '#1b1640' : '#fff'; ctx.lineWidth = 3; ctx.lineCap = 'round';
+      const y = g.y - 10 - k * 20;
+      ctx.beginPath(); ctx.moveTo(g.x - 8, y + 6); ctx.lineTo(g.x, y - 2); ctx.lineTo(g.x + 8, y + 6); ctx.stroke();
+    } else if (g.hit) {                // four-point sparkle that grows and fades
       ctx.fillStyle = '#fff';
       ctx.save(); ctx.translate(g.x, g.y); ctx.rotate(k);
       const s = 8 + k * 18;
@@ -370,4 +456,4 @@ $('bestMenu').textContent = saved.best;
 requestAnimationFrame(frame);
 
 // Handy for testing in the browser console: popchain.skin('easter')
-window.popchain = { skin: id => { saved.skin = id; applySkin(); }, state: () => ({ mode, score, hearts, items: items.length, falling: items.filter(o => !o.rising).map(o => [o.x, o.y]), rising: items.filter(o => o.rising).length }) };
+window.popchain = { skin: id => { saved.skin = id; applySkin(); }, state: () => ({ mode, score, hearts, items: items.length, falling: items.filter(o => !o.rising).map(o => [o.x, o.y]), rising: items.filter(o => o.rising).length, goingUp: items.filter(o => !o.rising && o.vy < 0).length, risingFast: Math.max(0, ...items.filter(o => o.rising).map(o => -o.vy)) }) };

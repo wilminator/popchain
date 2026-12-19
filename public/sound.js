@@ -77,6 +77,8 @@ let lastTick = 0;
 export const sfx = {
   launch()      { tone('sine', 300, 700, 0.12, 0.18); },                       // tap: "fwip" upward
   pop(chain)    { puff(0.07, 0.25); tone('triangle', note(chain), note(chain) * 1.5, 0.12, 0.25); },
+  bump()        { tone('sine', 500, 650, 0.06, 0.08); },                        // swipe: light tick up
+  flick(power)  { puff(0.12, 0.15, 1500 + power * 2500); tone('sine', 300, 900 + power * 900, 0.16, 0.2); },
   bounce()      { const n = performance.now(); if (n - lastTick < 60) return; lastTick = n; tone('sine', 900, 600, 0.05, 0.06); },
   heartLost()   { tone('sine', 220, 110, 0.25, 0.25); },                       // soft low "bwomp"
   gameOver()    { [392, 330, 262].forEach((f, i) => tone('triangle', f, f * 0.98, 0.3, 0.25, i * 0.18)); },
