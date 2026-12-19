@@ -117,15 +117,28 @@ function spawn() {
   });
 }
 
-// Remove an item and award 1 point plus 1 per link of chain depth.
+// Scoring rewards skill. Every launched item remembers HOW its chain began
+// (o.how = 'tap' | 'swipe' | 'flick'), and items it knocks up inherit that.
+//   - The item you tapped or flicked yourself: 2 points. Swiped: 1 point.
+//   - Items knocked up in a chain: 1 point, plus a chain bonus of 1 per link
+//     of depth, doubled when the chain began with a flick.
+const SCORE = {
+  base:  { tap: 2, flick: 2, swipe: 1 },
+  bonus: { tap: 1, flick: 2, swipe: 1 },   // points per link of chain depth
+};
+function points(o) {
+  if (o.chain === 0) return SCORE.base[o.how] ?? 1;
+  return 1 + o.chain * (SCORE.bonus[o.how] ?? 1);
+}
+
 function pop(o) {
   o.dead = true;
-  const pts = 1 + o.chain;
+  const pts = points(o);
   sfx.pop(o.chain);
   score += pts;
   bestChain = Math.max(bestChain, o.chain);
   fx.push({ x: o.x, y: Math.max(o.y, 60), t: 0, color: skin.colors[o.c % skin.colors.length],
-            text: o.chain ? `+${pts} chain ${o.chain}` : '+1' });
+            text: o.chain ? `+${pts} chain ${o.chain}` : `+${pts}` });
 }
 
 // ======================= Input =======================
@@ -210,7 +223,7 @@ function bumpAlong(g, a, b) {
     if (distToSegment(o.x, o.y, a.x, a.y, b.x, b.y) <= o.r + 6) {
       g.bumped.add(o);
       o.vy = -S.bump * lift();                       // a small launch: it pops at the top of a short hop
-      o.rising = true; o.chain = 0;
+      o.rising = true; o.chain = 0; o.how = 'swipe';
       taps.push({ x: o.x, y: o.y, t: 0, hit: 'bump' });
       sfx.bump();
     }
@@ -253,11 +266,12 @@ function endGesture(e) {
   const vx = (end.x - ref.x) / dt, vy = (end.y - ref.y) / dt;
   const speed = Math.hypot(vx, vy), moved = Math.hypot(end.x - g.start.x, end.y - g.start.y);
   const f = g.flickTarget;
-  if (f && !f.dead && !f.rising && moved > MOVE_SLOP && speed > FLICK_SPEED && vy < 0 && end.t - g.start.t < FLICK_TIME) {
+  // (The flick's own stroke may already have swipe-launched its item; the flick takes over.)
+  if (f && !f.dead && (!f.rising || g.bumped.has(f)) && moved > MOVE_SLOP && speed > FLICK_SPEED && vy < 0 && end.t - g.start.t < FLICK_TIME) {
     // ---- FLICK: the item takes the finger's velocity, scaled and capped.
     const k = Math.min(S.flickPower, S.flickMax * lift() / speed);
     f.vx = vx * k; f.vy = vy * k;
-    f.rising = true; f.chain = 0;
+    f.rising = true; f.chain = 0; f.how = 'flick';
     sfx.flick(Math.min(speed / 3000, 1));
     taps.push({ x: g.start.x, y: g.start.y, t: 0, hit: true });
     return;
@@ -266,7 +280,7 @@ function endGesture(e) {
     const o = g.tapTarget;
     if (o && !o.dead && !o.rising) {
       o.vy = -Math.max(Math.abs(o.vy), S.tapSpeed * lift());
-      o.rising = true; o.chain = 0;
+      o.rising = true; o.chain = 0; o.how = 'tap';
       sfx.launch();
     }
     taps.push({ x: g.start.x, y: g.start.y, t: 0, hit: !!o });
@@ -279,8 +293,11 @@ cv.addEventListener('pointercancel', e => gestures.delete(e.pointerId));
 // ======================= Physics =======================
 function step(dt) {
   elapsed += dt;
-  spawnAcc += dt * (S.spawn + S.ramp * elapsed / 60) * AMOUNT[saved.amount].k;
-  while (spawnAcc >= 1) { spawnAcc--; spawn(); }
+  // Out of hearts: nothing new drops, but what's already on screen plays out.
+  if (hearts > 0) {
+    spawnAcc += dt * (S.spawn + S.ramp * elapsed / 60) * AMOUNT[saved.amount].k;
+    while (spawnAcc >= 1) { spawnAcc--; spawn(); }
+  }
 
   for (const o of items) {
     if (o.dead) continue;
@@ -298,7 +315,7 @@ function step(dt) {
 
     if (o.rising && wasRising && o.vy >= 0) { pop(o); continue; }   // top of the arc
     if (o.rising && o.y - o.r < 0) { pop(o); continue; }            // or the top of the screen, whichever comes first
-    if (o.y - o.r > H) { o.dead = true; hearts--; sfx.heartLost(); }                  // reached the bottom
+    if (o.y - o.r > H) { o.dead = true; if (hearts > 0) { hearts--; sfx.heartLost(); } }                  // reached the bottom
   }
 
   // A rising item that touches another hands over its speed plus the bonus, then pops.
@@ -312,6 +329,7 @@ function step(dt) {
       b.vx += a.vx * 0.5;
       b.rising = true;
       b.chain = a.chain + 1;
+      b.how = a.how;                           // the chain keeps how it started
       pop(a);
       break;
     }
@@ -321,7 +339,8 @@ function step(dt) {
   for (const f of fx) f.t += dt;
   fx = fx.filter(f => f.t < .9);
 
-  if (hearts <= 0) gameOver();
+  // Game over waits until every item has popped or fallen off the screen.
+  if (hearts <= 0 && items.length === 0) gameOver();
 }
 
 function gameOver() {
