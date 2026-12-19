@@ -36,7 +36,7 @@ const KNOBS = [
   ['bonus',      'Hit bonus (extra upward speed)',   0,  400,  10, 120],
   ['tapSpeed',   'Tap launch speed',                 0,  900,  20, 420],
   ['tapReach',   'Tap aim help (px)',                0,  120,   5, 45],
-  ['bump',       'Swipe bump speed',                 0,  500,  10, 220],
+  ['bump',       'Swipe launch speed',               0,  600,  10, 260],
   ['flickPower', 'Flick power (x finger speed)',   0.2,    2, 0.1, 0.8],
   ['flickMax',   'Fastest flick',                  600, 3000, 100, 1400],
   ['wallKick',   'Wall bounce kick',                 0,  300,  10, 80],
@@ -160,16 +160,22 @@ function tapDistance(o, px, py) {
 // ---------- Three gestures ----------
 // TAP   (finger barely moves): a moderate launch, aimed for you: it picks the
 //       nearest falling item within reach, even if you were a bit off.
-// SWIPE (finger drags): a small upward bump to every item the finger passes
-//       through. Bumped items are NOT launched, so they don't pop or score;
-//       a swipe just buys time when things pile up.
+// SWIPE (finger drags): a small launch for every item the finger passes
+//       through. Each one hops up a little, pops at the top and scores like
+//       a tap, but low hops rarely start big chains.
 // FLICK (a quick, fast stroke that starts ON an item): launches that item at
 //       your finger's speed and direction. No aim help at all: all skill.
 //
 // We only know which gesture it was when the finger lifts, so pointerdown
 // remembers what was under the finger, pointermove applies swipe bumps as
 // they happen, and pointerup decides between tap and flick.
-const MOVE_SLOP = 14;        // px a finger may wander and still count as a tap
+// A real finger wobbles during a tap, especially on a moving target, so a
+// gesture only becomes a swipe once it clearly travels: SWIPE_DIST px, or
+// MOVE_SLOP px while held longer than SWIPE_TIME. Until then nothing is
+// bumped, so a wobbly tap still counts as a tap.
+const MOVE_SLOP = 14;        // px: below this it's always a tap
+const SWIPE_TIME = 250;      // ms: a slow drag past MOVE_SLOP is a swipe
+const SWIPE_DIST = { touch: 40, mouse: 20 };   // px: any drag this far is a swipe
 const FLICK_SPEED = 900;     // px/s at release to count as a flick
 const FLICK_TIME = 300;      // ms: flicks are quick
 const gestures = new Map();  // one entry per finger, so two-finger play works
@@ -191,11 +197,25 @@ cv.addEventListener('pointerdown', e => {
   const touch = e.pointerType !== 'mouse';
   const p = { x: e.clientX, y: e.clientY, t: e.timeStamp };
   gestures.set(e.pointerId, {
-    start: p, path: [p], swiping: false, bumped: new Set(),
+    start: p, path: [p], swiping: false, bumped: new Set(), touch,
     tapTarget: nearestItem(p.x, p.y, touch ? S.tapReach : S.tapReach / 2),
     flickTarget: nearestItem(p.x, p.y, 4),            // must start right on an item
   });
 });
+
+// Launch every falling item that the stroke from a to b passes through, with a small bump.
+function bumpAlong(g, a, b) {
+  for (const o of items) {
+    if (o.rising || o.dead || g.bumped.has(o)) continue;
+    if (distToSegment(o.x, o.y, a.x, a.y, b.x, b.y) <= o.r + 6) {
+      g.bumped.add(o);
+      o.vy = -S.bump * lift();                       // a small launch: it pops at the top of a short hop
+      o.rising = true; o.chain = 0;
+      taps.push({ x: o.x, y: o.y, t: 0, hit: 'bump' });
+      sfx.bump();
+    }
+  }
+}
 
 cv.addEventListener('pointermove', e => {
   const g = gestures.get(e.pointerId);
@@ -205,18 +225,17 @@ cv.addEventListener('pointermove', e => {
   // don't skip over items.
   const evs = e.getCoalescedEvents?.() || [];
   for (const ev of evs.length ? evs : [e]) {
-    const last = g.path[g.path.length - 1], p = { x: ev.clientX, y: ev.clientY, t: ev.timeStamp };
+    const p = { x: ev.clientX, y: ev.clientY, t: ev.timeStamp };
     g.path.push(p);
-    if (!g.swiping && Math.hypot(p.x - g.start.x, p.y - g.start.y) > MOVE_SLOP) g.swiping = true;
-    if (!g.swiping) continue;
-    for (const o of items) {                          // bump everything this bit of the stroke touched
-      if (o.rising || o.dead || g.bumped.has(o)) continue;
-      if (distToSegment(o.x, o.y, last.x, last.y, p.x, p.y) <= o.r + 6) {
-        g.bumped.add(o);
-        o.vy = Math.min(o.vy, -S.bump * lift());               // a small hop up, then it falls again
-        taps.push({ x: o.x, y: o.y, t: 0, hit: 'bump' });
-        sfx.bump();
+    if (!g.swiping) {
+      const d = Math.hypot(p.x - g.start.x, p.y - g.start.y);
+      if (d > SWIPE_DIST[g.touch ? 'touch' : 'mouse'] || (d > MOVE_SLOP && p.t - g.start.t > SWIPE_TIME)) {
+        g.swiping = true;
+        // Now that we know it's a swipe, catch up on the stroke so far.
+        for (let i = 1; i < g.path.length; i++) bumpAlong(g, g.path[i - 1], g.path[i]);
       }
+    } else {
+      bumpAlong(g, g.path[g.path.length - 2], p);
     }
   }
   if (g.path.length > 40) g.path.splice(0, g.path.length - 40);
@@ -227,7 +246,23 @@ function endGesture(e) {
   gestures.delete(e.pointerId);
   if (!g || mode !== 'play') return;
   const end = { x: e.clientX, y: e.clientY, t: e.timeStamp };
-  if (!g.swiping) {                                   // ---- TAP
+  // Release velocity: how far the finger moved over its last ~60 ms.
+  let i = g.path.length - 1;
+  while (i > 0 && end.t - g.path[i].t < 60) i--;
+  const ref = g.path[i], dt = Math.max((end.t - ref.t) / 1000, 0.008);
+  const vx = (end.x - ref.x) / dt, vy = (end.y - ref.y) / dt;
+  const speed = Math.hypot(vx, vy), moved = Math.hypot(end.x - g.start.x, end.y - g.start.y);
+  const f = g.flickTarget;
+  if (f && !f.dead && !f.rising && moved > MOVE_SLOP && speed > FLICK_SPEED && vy < 0 && end.t - g.start.t < FLICK_TIME) {
+    // ---- FLICK: the item takes the finger's velocity, scaled and capped.
+    const k = Math.min(S.flickPower, S.flickMax * lift() / speed);
+    f.vx = vx * k; f.vy = vy * k;
+    f.rising = true; f.chain = 0;
+    sfx.flick(Math.min(speed / 3000, 1));
+    taps.push({ x: g.start.x, y: g.start.y, t: 0, hit: true });
+    return;
+  }
+  if (!g.swiping) {                                   // ---- TAP (even if the finger wobbled)
     const o = g.tapTarget;
     if (o && !o.dead && !o.rising) {
       o.vy = -Math.max(Math.abs(o.vy), S.tapSpeed * lift());
@@ -235,22 +270,6 @@ function endGesture(e) {
       sfx.launch();
     }
     taps.push({ x: g.start.x, y: g.start.y, t: 0, hit: !!o });
-    return;
-  }
-  // Release velocity: how far the finger moved over its last ~60 ms.
-  let i = g.path.length - 1;
-  while (i > 0 && end.t - g.path[i].t < 60) i--;
-  const ref = g.path[i], dt = Math.max((end.t - ref.t) / 1000, 0.008);
-  let vx = (end.x - ref.x) / dt, vy = (end.y - ref.y) / dt;
-  const speed = Math.hypot(vx, vy);
-  const o = g.flickTarget;
-  if (o && !o.dead && !o.rising && speed > FLICK_SPEED && vy < 0 && end.t - g.start.t < FLICK_TIME) {
-    // ---- FLICK: the item takes the finger's velocity, scaled and capped.
-    const k = Math.min(S.flickPower, S.flickMax * lift() / speed);
-    o.vx = vx * k; o.vy = vy * k;
-    o.rising = true; o.chain = 0;
-    sfx.flick(Math.min(speed / 3000, 1));
-    taps.push({ x: g.start.x, y: g.start.y, t: 0, hit: true });
   }
   // Otherwise it was a swipe, and its bumps already happened during the move.
 }

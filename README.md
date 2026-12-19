@@ -12,7 +12,7 @@ installable as a PWA and playable offline.
 | Gesture | What it does |
 | --- | --- |
 | Tap | Moderate launch, aimed at the nearest falling item in reach |
-| Swipe | Small upward bump to every item the finger crosses (no launch, no points) |
+| Swipe | Small launch for every item the finger crosses; each pops at the top of a short hop and scores |
 | Flick | Starts exactly on an item; launches it at the finger's speed and direction |
 
 Launched items pop at the top of their arc or the top of the screen, whichever comes first.
