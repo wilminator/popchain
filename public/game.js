@@ -309,7 +309,7 @@ function setMode(m) {
   $('hud').hidden = m === 'menu';
 }
 function pause() { if (mode === 'play') { setMode('paused'); show('paused'); } }
-function toMenu() { items = []; fx = []; setMode('menu'); $('bestMenu').textContent = saved.best; show('menu'); }
+function toMenu() { window.reloadIfUpdated?.(); items = []; fx = []; setMode('menu'); $('bestMenu').textContent = saved.best; show('menu'); }
 
 $('play').addEventListener('click', newGame);
 $('again').addEventListener('click', newGame);
@@ -352,6 +352,15 @@ addEventListener('appinstalled', () => { $('install').hidden = true; });
 
 if ('serviceWorker' in navigator) {
   addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+  // When a new version's service worker takes over, reload to show it, but
+  // only on the menu, never in the middle of a game. (No reload on the very
+  // first install, when there was no older worker.)
+  let hadController = !!navigator.serviceWorker.controller, pendingReload = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!hadController) { hadController = true; return; }
+    if (mode === 'menu') location.reload(); else pendingReload = true;
+  });
+  window.reloadIfUpdated = () => { if (pendingReload) location.reload(); };
 }
 
 // ======================= Start =======================
